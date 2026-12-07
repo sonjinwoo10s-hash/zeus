@@ -85,8 +85,8 @@ class UpdateService {
          * Configure your GitHub repository owner & name to check GitHub Releases automatically.
          * Leave GITHUB_OWNER blank ("") for safe offline/local mode until your repository is published.
          */
-        const val GITHUB_OWNER: String = ""
-        const val GITHUB_REPO: String = "zeus-android"
+        const val GITHUB_OWNER: String = "sonjinwoo10s-hash"
+        const val GITHUB_REPO: String = "zeus"
 
         fun currentVersionName(): String = SemanticVersion.normalizeTag(BuildConfig.VERSION_NAME)
         fun currentVersionTag(): String = "v${currentVersionName()}"

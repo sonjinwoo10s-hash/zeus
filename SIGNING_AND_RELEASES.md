@@ -1,4 +1,4 @@
-# ZEUS Signing Key & Automated Release Guide
+# ZEUS Signing Key & Automated Release Guide (`sonjinwoo10s-hash/zeus`)
 
 Keeping the exact same release signing key across every version of **ZEUS** is mandatory on Android. If a future update is signed with a different keystore, Android will reject installing the update over an existing version.
 
@@ -17,7 +17,7 @@ keytool -genkeypair -v \
   -validity 10000
 ```
 
-> **CRITICAL:** Back up `release.keystore` and its passwords in at least two secure offline locations (e.g., an encrypted password manager and encrypted cloud vault). **Never commit `release.keystore` to Git.**
+> **CRITICAL:** Back up `release.keystore` and its passwords in at least two secure offline locations. **Never commit `release.keystore` to Git** (`.gitignore` excludes `*.keystore`, `*.jks`, and `*.b64`).
 
 ---
 
@@ -36,13 +36,13 @@ keytool -genkeypair -v \
   [Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Content release.keystore.b64
   ```
 
-Copy the entire single-line contents of `release.keystore.b64`, then delete `release.keystore.b64` from your working directory.
+Copy the single-line contents of `release.keystore.b64`, then delete `release.keystore.b64`.
 
 ---
 
 ## 3. Add the 4 Required GitHub Repository Secrets
 
-Open your GitHub repository -> **Settings** -> **Secrets and variables** -> **Actions** -> **New repository secret**, and add these exact 4 secrets:
+In `https://github.com/sonjinwoo10s-hash/zeus/settings/secrets/actions`, add these exact 4 repository secrets:
 
 | Secret Name | Value |
 | :--- | :--- |
@@ -53,25 +53,11 @@ Open your GitHub repository -> **Settings** -> **Secrets and variables** -> **Ac
 
 ---
 
-## 4. How Automatic Version & Tag Incrementing Works
+## 4. Automated Builds & GitHub Releases
 
-The workflow at `.github/workflows/release.yml` runs on pushes to `main` or manual **Run workflow** triggers:
+The workflow at `.github/workflows/android-release.yml` runs on:
+- Pushes to `main` (auto-increments `versionCode` + `versionName`, commits with `[skip ci]`, pushes tag `vX.Y.Z`, and publishes the GitHub Release)
+- Pushes of tags matching `v*` (builds and attaches signed APK & AAB directly to that tag's release)
+- Manual `workflow_dispatch` runs (with selectable `patch` / `minor` / `major` bump)
 
-1. Reads the current `versionCode` and `versionName` from `app/build.gradle.kts`.
-2. Increments `versionCode` by `+1` and bumps `versionName` semantically (`patch`, `minor`, or `major`).
-3. Decodes `SIGNING_KEY_BASE64` into a temporary `release.keystore` file for the Gradle release build (`assembleRelease` and `bundleRelease`).
-4. Commits the version bump with `[skip ci]` (preventing infinite CI loops) and pushes the matching Git tag (e.g., `v1.1.1`).
-5. Publishes a GitHub Release with the signed `.apk` and `.aab` artifacts attached.
-
----
-
-## 5. Connecting ZEUS In-App Automatic Update Checker
-
-In `app/src/main/java/com/example/services/UpdateService.kt`, set:
-
-```kotlin
-const val GITHUB_OWNER = "your-github-username"
-const val GITHUB_REPO = "your-zeus-repo"
-```
-
-ZEUS compares `BuildConfig.VERSION_NAME` dynamically against the latest GitHub Release tag (stripping leading `v`/`V` and performing semantic version comparison) and prompts users whenever a newer release is available.
+Every run uploads signed `.apk` and `.aab` artifacts to both **Actions Artifacts** and **GitHub Releases**.

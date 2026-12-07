@@ -1,0 +1,169 @@
+name: ZEUS Android Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      bump_type:
+        description: 'Semantic version bump type when running on branch'
+        required: false
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+jobs:
+  build_and_release:
+    name: Build, Sign & Release ZEUS
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Resolve release version and tag
+        id: version
+        env:
+          BUMP_TYPE: ${{ github.event.inputs.bump_type || 'patch' }}
+        run: |
+          GRADLE_FILE="app/build.gradle.kts"
+          CURRENT_CODE=$(grep -E 'versionCode\s*=' "$GRADLE_FILE" | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          CURRENT_NAME=$(grep -E 'versionName\s*=' "$GRADLE_FILE" | sed -E 's/.*"([^"]+)".*/\1/')
+
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+            echo "is_tag=true" >> "$GITHUB_OUTPUT"
+            echo "version_code=${CURRENT_CODE}" >> "$GITHUB_OUTPUT"
+            echo "version_name=${CURRENT_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            CLEAN_NAME="${CURRENT_NAME#v}"
+            CLEAN_NAME="${CLEAN_NAME#V}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$CLEAN_NAME"
+            MAJOR=${MAJOR:-1}
+            MINOR=${MINOR:-0}
+            PATCH=${PATCH:-0}
+
+            case "$BUMP_TYPE" in
+              major)
+                MAJOR=$((MAJOR + 1))
+                MINOR=0
+                PATCH=0
+                ;;
+              minor)
+                MINOR=$((MINOR + 1))
+                PATCH=0
+                ;;
+              *)
+                PATCH=$((PATCH + 1))
+                ;;
+            esac
+
+            NEW_CODE=$((CURRENT_CODE + 1))
+            NEW_NAME="${MAJOR}.${MINOR}.${PATCH}"
+            NEW_TAG="v${NEW_NAME}"
+
+            while git rev-parse "$NEW_TAG" >/dev/null 2>&1; do
+              PATCH=$((PATCH + 1))
+              NEW_CODE=$((NEW_CODE + 1))
+              NEW_NAME="${MAJOR}.${MINOR}.${PATCH}"
+              NEW_TAG="v${NEW_NAME}"
+            done
+
+            sed -i -E "s/versionCode\s*=\s*[0-9]+/versionCode = ${NEW_CODE}/" "$GRADLE_FILE"
+            sed -i -E "s/versionName\s*=\s*\"[^\"]+\"/versionName = \"${NEW_NAME}\"/" "$GRADLE_FILE"
+
+            echo "is_tag=false" >> "$GITHUB_OUTPUT"
+            echo "version_code=${NEW_CODE}" >> "$GITHUB_OUTPUT"
+            echo "version_name=${NEW_NAME}" >> "$GITHUB_OUTPUT"
+            echo "tag_name=${NEW_TAG}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decode locked signing keystore from GitHub Secrets
+        id: signing
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEY_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing required GitHub Secrets: SIGNING_KEY_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD"
+            exit 1
+          fi
+          if [ "$KEY_ALIAS" != "upload" ]; then
+            echo "::warning::KEY_ALIAS secret is '$KEY_ALIAS', while app/build.gradle.kts expects alias 'upload'."
+          fi
+          echo "$SIGNING_KEY_BASE64" | base64 --decode > "${{ github.workspace }}/release.keystore"
+          echo "keystore_path=${{ github.workspace }}/release.keystore" >> "$GITHUB_OUTPUT"
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build signed Release APK & AAB
+        env:
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease bundleRelease
+
+      - name: Upload Release APK & AAB build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zeus-${{ steps.version.outputs.tag_name }}-release
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+          retention-days: 30
+
+      - name: Commit auto-bumped version and push tag
+        if: steps.version.outputs.is_tag == 'false'
+        run: |
+          git config user.name "zeus-release-bot"
+          git config user.email "zeus-release-bot@users.noreply.github.com"
+          git add app/build.gradle.kts
+          git commit -m "[skip ci] chore(release): ZEUS ${{ steps.version.outputs.tag_name }} (build ${{ steps.version.outputs.version_code }})"
+          git push origin HEAD:main
+          git tag -a "${{ steps.version.outputs.tag_name }}" -m "ZEUS Release ${{ steps.version.outputs.tag_name }}"
+          git push origin "${{ steps.version.outputs.tag_name }}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: "ZEUS ${{ steps.version.outputs.tag_name }}"
+          generate_release_notes: true
+          files: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Remove temporary keystore file
+        if: always()
+        run: rm -f "${{ github.workspace }}/release.keystore"
