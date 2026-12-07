@@ -1,0 +1,6 @@
+{
+  "name": "SnapTube",
+  "description": "SnapTube-inspired dark media discovery, link analyzer, format selector, and download queue manager.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

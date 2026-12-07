@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">SnapTube</string>
+    <string name="search_placeholder">Search or paste link here</string>
+    <string name="paste_action">Paste</string>
+    <string name="clear_action">Clear</string>
+    <string name="tab_discover">Discover</string>
+    <string name="tab_my_files">My Files</string>
+    <string name="tab_downloads">Downloads</string>
+    <string name="music_section_title">MUSIC</string>
+    <string name="video_section_title">VIDEO</string>
+</resources>
