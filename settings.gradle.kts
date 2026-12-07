@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "SnapTube"
+rootProject.name = "ZEUS"
 
 include(":app")

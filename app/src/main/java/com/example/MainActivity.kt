@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -66,6 +67,10 @@ import com.example.ui.MainViewModel
 import com.example.ui.components.MediaPreviewDialog
 import com.example.ui.components.SnapTubeTopBar
 import com.example.ui.components.SnaptubeDownloadSheet
+import com.example.ui.components.UpdateAvailableBanner
+import com.example.ui.components.UpdateAvailableDialog
+import com.example.ui.components.ZeusSettingsDialog
+import com.example.ui.components.ZeusSplashScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.DownloadsQueueScreen
 import com.example.ui.screens.MyFilesScreen
@@ -85,7 +90,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             SnapTubeTheme {
-                SnapTubeApp()
+                ZeusApp()
             }
         }
     }
@@ -99,7 +104,7 @@ private data class NavTabSpec(
     val testTag: String
 )
 
-private val snapTubeNavTabs = listOf(
+private val zeusNavTabs = listOf(
     NavTabSpec(
         tab = MainTab.DISCOVER,
         label = "Discover",
@@ -124,13 +129,19 @@ private val snapTubeNavTabs = listOf(
 )
 
 @Composable
-fun SnapTubeApp(
+fun ZeusApp(
     viewModel: MainViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    // Back navigation support for modal sheet, preview player, and secondary tabs
+    // Back navigation support for modal sheets, dialogs, and secondary tabs
+    BackHandler(enabled = uiState.showUpdateModal) {
+        viewModel.dismissUpdateModal()
+    }
+    BackHandler(enabled = uiState.showSettingsDialog) {
+        viewModel.closeSettingsDialog()
+    }
     BackHandler(enabled = uiState.selectedMediaForSheet != null) {
         viewModel.dismissDownloadSheet()
     }
@@ -138,128 +149,160 @@ fun SnapTubeApp(
         viewModel.closeFilePreview()
     }
     BackHandler(
-        enabled = uiState.selectedMediaForSheet == null &&
+        enabled = !uiState.showUpdateModal &&
+            !uiState.showSettingsDialog &&
+            uiState.selectedMediaForSheet == null &&
             uiState.previewingFile == null &&
             uiState.currentTab != MainTab.DISCOVER
     ) {
         viewModel.selectTab(MainTab.DISCOVER)
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBackground)
     ) {
-        val useNavigationRail = maxWidth >= 840.dp
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavigationRail = maxWidth >= 840.dp
 
-        Scaffold(
-            containerColor = ObsidianBackground,
-            contentWindowInsets = WindowInsets.navigationBars,
-            topBar = {
-                SnapTubeTopBar(
-                    searchQuery = uiState.searchQuery,
-                    isAnalyzing = uiState.isAnalyzingUrl,
-                    activeDownloadCount = uiState.activeQueueCount,
-                    onQueryChange = viewModel::onSearchQueryChanged,
-                    onSubmitQuery = { viewModel.submitSearchOrAnalyzeUrl() },
-                    onClearQuery = viewModel::clearSearchQuery,
-                    onPasteAndAnalyze = { pasted -> viewModel.submitSearchOrAnalyzeUrl(pasted) },
-                    onEmptyClipboard = {
-                        viewModel.showToast("Clipboard is empty — tap a Quick Link below")
-                    },
-                    onDownloadsClick = { viewModel.selectTab(MainTab.DOWNLOADS) }
-                )
-            },
-            bottomBar = {
-                if (!useNavigationRail) {
-                    SnapTubeBottomBar(
-                        currentTab = uiState.currentTab,
-                        downloadsBadgeCount = uiState.totalQueueBadgeCount,
-                        completedBadgeCount = uiState.completedFiles.size,
-                        onSelectTab = viewModel::selectTab
+            Scaffold(
+                containerColor = ObsidianBackground,
+                contentWindowInsets = WindowInsets.navigationBars,
+                topBar = {
+                    SnapTubeTopBar(
+                        searchQuery = uiState.searchQuery,
+                        isAnalyzing = uiState.isAnalyzingUrl,
+                        activeDownloadCount = uiState.activeQueueCount,
+                        hasUpdateAvailable = uiState.availableUpdate != null,
+                        onQueryChange = viewModel::onSearchQueryChanged,
+                        onSubmitQuery = { viewModel.submitSearchOrAnalyzeUrl() },
+                        onClearQuery = viewModel::clearSearchQuery,
+                        onPasteAndAnalyze = { pasted -> viewModel.submitSearchOrAnalyzeUrl(pasted) },
+                        onEmptyClipboard = {
+                            viewModel.showToast("Clipboard is empty — tap a Quick Link below")
+                        },
+                        onDownloadsClick = { viewModel.selectTab(MainTab.DOWNLOADS) },
+                        onSettingsClick = viewModel::openSettingsDialog
                     )
-                }
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    if (useNavigationRail) {
-                        SnapTubeNavRail(
+                },
+                bottomBar = {
+                    if (!useNavigationRail) {
+                        ZeusBottomBar(
                             currentTab = uiState.currentTab,
                             downloadsBadgeCount = uiState.totalQueueBadgeCount,
                             completedBadgeCount = uiState.completedFiles.size,
                             onSelectTab = viewModel::selectTab
                         )
                     }
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (useNavigationRail) {
+                            ZeusNavRail(
+                                currentTab = uiState.currentTab,
+                                downloadsBadgeCount = uiState.totalQueueBadgeCount,
+                                completedBadgeCount = uiState.completedFiles.size,
+                                onSelectTab = viewModel::selectTab
+                            )
+                        }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        MainTabContent(
-                            uiState = uiState,
-                            viewModel = viewModel,
-                            onShareFile = { file ->
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, file.title)
-                                    putExtra(
-                                        Intent.EXTRA_TEXT,
-                                        "${file.title} (${file.formatLabel})\n${file.sourceUrl}"
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            AnimatedVisibility(
+                                visible = uiState.showUpdateBanner && uiState.availableUpdate != null
+                            ) {
+                                uiState.availableUpdate?.let { release ->
+                                    UpdateAvailableBanner(
+                                        release = release,
+                                        onViewUpdate = viewModel::openUpdateModal,
+                                        onDismiss = viewModel::dismissUpdateBanner
                                     )
                                 }
-                                context.startActivity(
-                                    Intent.createChooser(shareIntent, "Share media via")
+                            }
+
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                MainTabContent(
+                                    uiState = uiState,
+                                    viewModel = viewModel,
+                                    onShareFile = { file ->
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, file.title)
+                                            putExtra(
+                                                Intent.EXTRA_TEXT,
+                                                "${file.title} (${file.formatLabel})\n${file.sourceUrl}"
+                                            )
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(shareIntent, "Share media via")
+                                        )
+                                    }
                                 )
                             }
-                        )
+                        }
                     }
-                }
 
-                // Floating Snaptube Toast Notification Banner
-                AnimatedVisibility(
-                    visible = uiState.toastMessage != null,
-                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                ) {
-                    uiState.toastMessage?.let { msg ->
-                        Surface(
-                            color = CharcoalSurface,
-                            shape = RoundedCornerShape(24.dp),
-                            shadowElevation = 8.dp,
-                            modifier = Modifier
-                                .border(1.dp, SnapYellow.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
-                                .testTag("snaptube_toast_banner")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                    // Floating Toast Notification Banner
+                    AnimatedVisibility(
+                        visible = uiState.toastMessage != null,
+                        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                    ) {
+                        uiState.toastMessage?.let { msg ->
+                            Surface(
+                                color = CharcoalSurface,
+                                shape = RoundedCornerShape(24.dp),
+                                shadowElevation = 8.dp,
+                                modifier = Modifier
+                                    .border(1.dp, SnapYellow.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+                                    .testTag("zeus_toast_banner")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "Notification",
-                                    tint = SnapYellow,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = msg,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = TextPrimary
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Notification",
+                                        tint = SnapYellow,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = msg,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextPrimary
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+
+        // Startup Splash / Loading Screen Overlay
+        AnimatedVisibility(
+            visible = uiState.isSplashVisible,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            ZeusSplashScreen(
+                statusText = uiState.splashStatusText,
+                progress = uiState.splashProgress
+            )
+        }
     }
 
-    // Signature Snaptube Download Modal Bottom Sheet
+    // Signature Download Modal Bottom Sheet
     uiState.selectedMediaForSheet?.let { media ->
         SnaptubeDownloadSheet(
             mediaItem = media,
@@ -276,6 +319,41 @@ fun SnapTubeApp(
             task = file,
             onDismiss = viewModel::closeFilePreview
         )
+    }
+
+    // ZEUS Settings & Manual Update Checker Dialog
+    if (uiState.showSettingsDialog) {
+        ZeusSettingsDialog(
+            isCheckingForUpdates = uiState.isCheckingForUpdates,
+            lastUpdateStatus = uiState.lastUpdateStatus,
+            onCheckUpdatesNow = viewModel::checkForUpdatesManually,
+            onPreviewUpdatePrompt = viewModel::previewUpdateAvailable,
+            onDismiss = viewModel::closeSettingsDialog
+        )
+    }
+
+    // ZEUS Update Available Modal
+    if (uiState.showUpdateModal) {
+        uiState.availableUpdate?.let { release ->
+            UpdateAvailableDialog(
+                release = release,
+                onUpdateNow = {
+                    viewModel.dismissUpdateModal()
+                    if (release.isSimulatedPreview) {
+                        viewModel.showToast("Ready for release ${release.latestVersionTag}")
+                    } else {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl))
+                            )
+                        }.onFailure {
+                            viewModel.showToast("Could not open release page")
+                        }
+                    }
+                },
+                onLater = viewModel::dismissUpdateModal
+            )
+        }
     }
 }
 
@@ -330,7 +408,7 @@ private fun MainTabContent(
 }
 
 @Composable
-private fun SnapTubeBottomBar(
+private fun ZeusBottomBar(
     currentTab: MainTab,
     downloadsBadgeCount: Int,
     completedBadgeCount: Int,
@@ -349,7 +427,7 @@ private fun SnapTubeBottomBar(
             windowInsets = WindowInsets.navigationBars,
             tonalElevation = 0.dp
         ) {
-            snapTubeNavTabs.forEach { spec ->
+            zeusNavTabs.forEach { spec ->
                 val selected = currentTab == spec.tab
                 val badgeCount = when (spec.tab) {
                     MainTab.DOWNLOADS -> downloadsBadgeCount
@@ -408,7 +486,7 @@ private fun SnapTubeBottomBar(
 }
 
 @Composable
-private fun SnapTubeNavRail(
+private fun ZeusNavRail(
     currentTab: MainTab,
     downloadsBadgeCount: Int,
     completedBadgeCount: Int,
@@ -419,7 +497,7 @@ private fun SnapTubeNavRail(
         contentColor = TextPrimary,
         modifier = Modifier.border(1.dp, SubtleBorder)
     ) {
-        snapTubeNavTabs.forEach { spec ->
+        zeusNavTabs.forEach { spec ->
             val selected = currentTab == spec.tab
             NavigationRailItem(
                 selected = selected,

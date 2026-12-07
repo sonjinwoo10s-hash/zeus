@@ -12,7 +12,10 @@ import com.example.model.MediaFormatOption
 import com.example.model.MediaFormatType
 import com.example.model.MediaItem
 import com.example.model.SamplePreset
+import com.example.services.AppReleaseInfo
 import com.example.services.MediaService
+import com.example.services.UpdateCheckResult
+import com.example.services.UpdateService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +27,9 @@ import java.util.UUID
 import kotlin.random.Random
 
 data class MainUiState(
+    val isSplashVisible: Boolean = true,
+    val splashStatusText: String = "Initializing ZEUS...",
+    val splashProgress: Float = 0.25f,
     val currentTab: MainTab = MainTab.DISCOVER,
     val selectedCategory: MediaCategory = MediaCategory.ALL,
     val searchQuery: String = "",
@@ -38,7 +44,13 @@ data class MainUiState(
     val myFilesFilter: MediaFormatType = MediaFormatType.VIDEO,
     val previewingFile: DownloadTask? = null,
     val toastMessage: String? = null,
-    val emptySearchHint: String? = null
+    val emptySearchHint: String? = null,
+    val isCheckingForUpdates: Boolean = false,
+    val availableUpdate: AppReleaseInfo? = null,
+    val showUpdateModal: Boolean = false,
+    val showUpdateBanner: Boolean = false,
+    val showSettingsDialog: Boolean = false,
+    val lastUpdateStatus: String = "Checking..."
 ) {
     val activeQueueCount: Int
         get() = downloadQueue.count {
@@ -52,6 +64,7 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val mediaService = MediaService()
+    private val updateService = UpdateService()
     private val preferencesStore = DownloadPreferencesStore(application.applicationContext)
 
     private val _uiState = MutableStateFlow(
@@ -63,14 +76,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var toastDismissJob: Job? = null
 
     init {
-        loadInitialData()
+        runStartupSequence()
         startDownloadEngineLoop()
     }
 
-    private fun loadInitialData() {
+    private fun runStartupSequence() {
         viewModelScope.launch {
-            val catalog = mediaService.fetchDiscoverFeed()
+            // Stage 1: Initialize ZEUS & persisted storage
+            _uiState.update {
+                it.copy(
+                    isSplashVisible = true,
+                    splashStatusText = "Initializing ZEUS...",
+                    splashProgress = 0.30f
+                )
+            }
             val persisted = preferencesStore.loadState()
+            delay(450L)
+
+            // Stage 2: Automatic startup update check
+            _uiState.update {
+                it.copy(
+                    splashStatusText = "Checking for updates...",
+                    splashProgress = 0.65f,
+                    isCheckingForUpdates = true
+                )
+            }
+            val updateResult = updateService.checkForUpdates()
+            delay(450L)
+
+            // Stage 3: Load media engine & catalog
+            _uiState.update {
+                it.copy(
+                    splashStatusText = "Loading media engine...",
+                    splashProgress = 1.0f
+                )
+            }
+            val catalog = mediaService.fetchDiscoverFeed()
+            delay(450L)
 
             _uiState.update { state ->
                 val filtered = filterCatalog(
@@ -79,15 +121,126 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     bookmarks = persisted.bookmarkedIds,
                     query = state.searchQuery
                 )
+                val (updateInfo, showModal, showBanner, statusNote) = when (updateResult) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        UpdateResolution(
+                            release = updateResult.release,
+                            showModal = true,
+                            showBanner = true,
+                            status = "Update ${updateResult.release.latestVersionTag} available"
+                        )
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        UpdateResolution(
+                            release = null,
+                            showModal = false,
+                            showBanner = false,
+                            status = updateResult.note
+                        )
+                    }
+                    is UpdateCheckResult.Error -> {
+                        UpdateResolution(
+                            release = null,
+                            showModal = false,
+                            showBanner = false,
+                            status = "Offline (${updateResult.currentVersionTag})"
+                        )
+                    }
+                }
+
                 state.copy(
+                    isSplashVisible = false,
                     catalogItems = catalog,
                     visibleItems = filtered,
                     downloadQueue = persisted.queueTasks,
                     completedFiles = persisted.completedFiles,
-                    bookmarkedIds = persisted.bookmarkedIds
+                    bookmarkedIds = persisted.bookmarkedIds,
+                    isCheckingForUpdates = false,
+                    availableUpdate = updateInfo,
+                    showUpdateModal = showModal,
+                    showUpdateBanner = showBanner,
+                    lastUpdateStatus = statusNote
                 )
             }
         }
+    }
+
+    private data class UpdateResolution(
+        val release: AppReleaseInfo?,
+        val showModal: Boolean,
+        val showBanner: Boolean,
+        val status: String
+    )
+
+    fun checkForUpdatesManually() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingForUpdates = true) }
+            val result = updateService.checkForUpdates()
+            _uiState.update { state ->
+                when (result) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        state.copy(
+                            isCheckingForUpdates = false,
+                            availableUpdate = result.release,
+                            showUpdateModal = true,
+                            showUpdateBanner = true,
+                            showSettingsDialog = false,
+                            lastUpdateStatus = "Update ${result.release.latestVersionTag} available"
+                        )
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        state.copy(
+                            isCheckingForUpdates = false,
+                            lastUpdateStatus = result.note
+                        )
+                    }
+                    is UpdateCheckResult.Error -> {
+                        state.copy(
+                            isCheckingForUpdates = false,
+                            lastUpdateStatus = "Check failed: ${result.message}"
+                        )
+                    }
+                }
+            }
+            if (result is UpdateCheckResult.UpToDate) {
+                showToast(result.note)
+            } else if (result is UpdateCheckResult.Error) {
+                showToast("Could not reach update server")
+            }
+        }
+    }
+
+    fun previewUpdateAvailable() {
+        val preview = updateService.createPreviewUpdate()
+        _uiState.update {
+            it.copy(
+                availableUpdate = preview,
+                showUpdateModal = true,
+                showUpdateBanner = true,
+                showSettingsDialog = false,
+                lastUpdateStatus = "Preview: ${preview.latestVersionTag} available"
+            )
+        }
+    }
+
+    fun openUpdateModal() {
+        _uiState.update { it.copy(showUpdateModal = true) }
+    }
+
+    fun dismissUpdateModal() {
+        _uiState.update { it.copy(showUpdateModal = false) }
+    }
+
+    fun dismissUpdateBanner() {
+        _uiState.update { it.copy(showUpdateBanner = false) }
+    }
+
+    fun openSettingsDialog() {
+        _uiState.update { it.copy(showSettingsDialog = true) }
+    }
+
+    fun closeSettingsDialog() {
+        _uiState.update { it.copy(showSettingsDialog = false) }
     }
 
     private fun startDownloadEngineLoop() {
@@ -116,9 +269,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         DownloadStatus.DOWNLOADING -> {
-                            // Realistic variable transfer speed between ~2.6 MB/s and ~6.4 MB/s
                             val speedBps = randomRealisticSpeed()
-                            // Tick step scaled so small/medium files finish in ~4-10 seconds smoothly
                             val baseChunk = (speedBps / 4L)
                             val proportionalFloor = (task.totalBytes / 24L).coerceAtLeast(180_000L)
                             val increment = maxOf(baseChunk, proportionalFloor)

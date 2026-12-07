@@ -1,6 +1,6 @@
 {
-  "name": "SnapTube",
-  "description": "SnapTube-inspired dark media discovery, link analyzer, format selector, and download queue manager.",
+  "name": "ZEUS",
+  "description": "ZEUS media discovery, URL analyzer, format selector, download manager, and automated release updater.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

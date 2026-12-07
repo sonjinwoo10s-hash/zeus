@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,12 +23,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.services.UpdateService
 import com.example.ui.theme.CharcoalSurface
 import com.example.ui.theme.DarkInk
 import com.example.ui.theme.ElectricRed
@@ -69,12 +71,14 @@ fun SnapTubeTopBar(
     searchQuery: String,
     isAnalyzing: Boolean,
     activeDownloadCount: Int,
+    hasUpdateAvailable: Boolean,
     onQueryChange: (String) -> Unit,
     onSubmitQuery: () -> Unit,
     onClearQuery: () -> Unit,
     onPasteAndAnalyze: (String) -> Unit,
     onEmptyClipboard: () -> Unit,
     onDownloadsClick: () -> Unit,
+    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val clipboardManager = LocalClipboardManager.current
@@ -91,7 +95,7 @@ fun SnapTubeTopBar(
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        // Brand Row + Download Manager Action
+        // ZEUS Brand Row + Settings/Update + Download Manager Action
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -101,10 +105,10 @@ fun SnapTubeTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.testTag("brand_logo_row")
             ) {
-                // Authentic Snaptube Yellow/Red Brand Emblem
+                // Authentic ZEUS Yellow/Red Lightning Emblem
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
@@ -115,16 +119,16 @@ fun SnapTubeTopBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(SnapYellow),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = "SnapTube Logo",
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = "ZEUS Logo",
                             tint = DarkInk,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
@@ -132,17 +136,31 @@ fun SnapTubeTopBar(
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Snap",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = "ZE",
+                            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 1.sp),
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Tube",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = "US",
+                            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 1.sp),
                             color = SnapYellow,
                             fontWeight = FontWeight.Bold
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(CharcoalSurface)
+                                .border(1.dp, SubtleBorder, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = UpdateService.currentVersionTag(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SnapGoldHighlight
+                            )
+                        }
                     }
                     Text(
                         text = "HD Video & MP3 Downloader",
@@ -152,43 +170,79 @@ fun SnapTubeTopBar(
                 }
             }
 
-            // Top-right Download Manager button with active badge counter
-            IconButton(
-                onClick = onDownloadsClick,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("top_downloads_button")
+            // Right Controls: Settings/Updates + Download Manager Badge
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                BadgedBox(
-                    badge = {
-                        if (activeDownloadCount > 0) {
-                            Badge(
-                                containerColor = ElectricRed,
-                                contentColor = TextPrimary
-                            ) {
-                                Text(
-                                    text = if (activeDownloadCount > 99) "99+" else activeDownloadCount.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
+                IconButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("top_settings_button")
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (hasUpdateAvailable) {
+                                Badge(containerColor = SnapYellow)
                             }
                         }
-                    }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(CharcoalSurface)
-                            .border(1.dp, SubtleBorder, CircleShape),
-                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = "Open Downloads Queue",
-                            tint = if (activeDownloadCount > 0) SnapYellow else TextPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(CharcoalSurface)
+                                .border(1.dp, SubtleBorder, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "ZEUS Settings and Updates",
+                                tint = if (hasUpdateAvailable) SnapYellow else TextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = onDownloadsClick,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("top_downloads_button")
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (activeDownloadCount > 0) {
+                                Badge(
+                                    containerColor = ElectricRed,
+                                    contentColor = TextPrimary
+                                ) {
+                                    Text(
+                                        text = if (activeDownloadCount > 99) "99+" else activeDownloadCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(CharcoalSurface)
+                                .border(1.dp, SubtleBorder, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Open Downloads Queue",
+                                tint = if (activeDownloadCount > 0) SnapYellow else TextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -278,7 +332,6 @@ fun SnapTubeTopBar(
                     }
                 }
 
-                // Paste button (always one-tap accessible when empty, or Go/Analyze button when non-empty)
                 if (searchQuery.isEmpty()) {
                     Row(
                         modifier = Modifier
