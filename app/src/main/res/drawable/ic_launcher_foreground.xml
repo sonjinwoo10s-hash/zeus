@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_launcher_art_1796670460531"
+        android:drawable="@drawable/zeus_icon_final_1796681384077"
         android:gravity="center" />
 </layer-list>

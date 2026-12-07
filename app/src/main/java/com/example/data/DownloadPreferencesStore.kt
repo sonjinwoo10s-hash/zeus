@@ -9,15 +9,16 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.DownloadStatus
 import com.example.model.DownloadTask
-import com.example.model.MediaFormatType
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
-private val Context.snapTubeDataStore: DataStore<Preferences> by preferencesDataStore(name = "snaptube_storage")
+private val Context.zeusDataStore: DataStore<Preferences> by preferencesDataStore(name = "zeus_storage")
 
-data class PersistedSnapTubeState(
+data class LegacyDataStoreTasks(
     val queueTasks: List<DownloadTask>,
     val completedFiles: List<DownloadTask>,
     val bookmarkedIds: Set<String>
@@ -36,38 +37,40 @@ class DownloadPreferencesStore(private val context: Context) {
     private val stringListAdapter = moshi.adapter<List<String>>(stringSetType)
 
     private object Keys {
-        val QUEUE_TASKS = stringPreferencesKey("queue_tasks_json")
-        val COMPLETED_FILES = stringPreferencesKey("completed_files_json")
-        val BOOKMARKED_IDS = stringPreferencesKey("bookmarked_ids_json")
-        val SEEDED = booleanPreferencesKey("starter_files_seeded")
+        val QUEUE_TASKS = stringPreferencesKey("zeus_queue_tasks_json")
+        val COMPLETED_FILES = stringPreferencesKey("zeus_completed_files_json")
+        val BOOKMARKED_IDS = stringPreferencesKey("zeus_bookmarked_ids_json")
+        val ROOM_MIGRATED = booleanPreferencesKey("zeus_room_migrated_v1")
     }
 
-    suspend fun loadState(): PersistedSnapTubeState {
-        val prefs = context.snapTubeDataStore.data.first()
-        val isSeeded = prefs[Keys.SEEDED] ?: false
+    val bookmarkedIdsFlow: Flow<Set<String>> = context.zeusDataStore.data.map { prefs ->
+        prefs[Keys.BOOKMARKED_IDS]?.let { json ->
+            runCatching { stringListAdapter.fromJson(json)?.toSet() }.getOrNull()
+        } ?: emptySet()
+    }
 
-        if (!isSeeded) {
-            val starterCompleted = starterCompletedDownloads()
-            val starterBookmarks = setOf("aurora_4k_nordic", "midnight_festival_set")
-            saveAll(
-                queueTasks = emptyList(),
-                completedFiles = starterCompleted,
-                bookmarkedIds = starterBookmarks
-            )
-            context.snapTubeDataStore.edit { it[Keys.SEEDED] = true }
-            return PersistedSnapTubeState(
-                queueTasks = emptyList(),
-                completedFiles = starterCompleted,
-                bookmarkedIds = starterBookmarks
-            )
+    suspend fun saveBookmarks(bookmarkedIds: Set<String>) {
+        context.zeusDataStore.edit { prefs ->
+            prefs[Keys.BOOKMARKED_IDS] = stringListAdapter.toJson(bookmarkedIds.toList())
         }
+    }
+
+    suspend fun consumeLegacyTasksForRoomMigration(): LegacyDataStoreTasks? {
+        val prefs = context.zeusDataStore.data.first()
+        if (prefs[Keys.ROOM_MIGRATED] == true) return null
 
         val queue = prefs[Keys.QUEUE_TASKS]?.let { json ->
             runCatching { taskListAdapter.fromJson(json) }.getOrNull()
         }?.map { task ->
-            // Resume interrupted active downloads safely as paused or downloading
-            if (task.status == DownloadStatus.DOWNLOADING) {
-                task.copy(status = DownloadStatus.PAUSED, speedBytesPerSec = 0L)
+            if (task.status == DownloadStatus.DOWNLOADING ||
+                task.status == DownloadStatus.PROCESSING ||
+                task.status == DownloadStatus.QUEUED
+            ) {
+                task.copy(
+                    status = DownloadStatus.PAUSED,
+                    speedBytesPerSec = 0L,
+                    statusText = "Paused (tap Resume to continue)"
+                )
             } else {
                 task
             }
@@ -81,68 +84,16 @@ class DownloadPreferencesStore(private val context: Context) {
             runCatching { stringListAdapter.fromJson(json)?.toSet() }.getOrNull()
         } ?: emptySet()
 
-        return PersistedSnapTubeState(
+        context.zeusDataStore.edit { editPrefs ->
+            editPrefs[Keys.ROOM_MIGRATED] = true
+            editPrefs.remove(Keys.QUEUE_TASKS)
+            editPrefs.remove(Keys.COMPLETED_FILES)
+        }
+
+        return LegacyDataStoreTasks(
             queueTasks = queue,
             completedFiles = completed,
             bookmarkedIds = bookmarks
-        )
-    }
-
-    suspend fun saveAll(
-        queueTasks: List<DownloadTask>,
-        completedFiles: List<DownloadTask>,
-        bookmarkedIds: Set<String>
-    ) {
-        context.snapTubeDataStore.edit { prefs ->
-            prefs[Keys.QUEUE_TASKS] = taskListAdapter.toJson(queueTasks)
-            prefs[Keys.COMPLETED_FILES] = taskListAdapter.toJson(completedFiles)
-            prefs[Keys.BOOKMARKED_IDS] = stringListAdapter.toJson(bookmarkedIds.toList())
-        }
-    }
-
-    private fun starterCompletedDownloads(): List<DownloadTask> {
-        val now = System.currentTimeMillis()
-        return listOf(
-            DownloadTask(
-                id = "starter_video_aurora",
-                mediaId = "aurora_4k_nordic",
-                title = "Nordic Aurora Borealis & Alpine Peaks — Ultra HD Nature Symphony",
-                channelName = "EarthLens Cinema",
-                sourcePlatform = "YouTube",
-                sourceUrl = "https://youtu.be/aurora-4k-nordic",
-                durationText = "04:18",
-                thumbnailResKey = "nature",
-                formatId = "mp4_720p",
-                formatLabel = "720p HD MP4",
-                formatType = MediaFormatType.VIDEO,
-                extension = "mp4",
-                totalBytes = 77_400_000L,
-                downloadedBytes = 77_400_000L,
-                speedBytesPerSec = 0L,
-                status = DownloadStatus.COMPLETED,
-                createdAtMillis = now - 3_600_000L,
-                completedAtMillis = now - 3_540_000L
-            ),
-            DownloadTask(
-                id = "starter_audio_festival",
-                mediaId = "midnight_festival_set",
-                title = "Midnight Electric Festival — Live Mainstage Laser & Bass Set",
-                channelName = "PulseStage Live",
-                sourcePlatform = "YouTube",
-                sourceUrl = "https://music.snap/midnight-festival-set",
-                durationText = "06:42",
-                thumbnailResKey = "music",
-                formatId = "mp3_320k",
-                formatLabel = "MP3 320K",
-                formatType = MediaFormatType.AUDIO,
-                extension = "mp3",
-                totalBytes = 16_080_000L,
-                downloadedBytes = 16_080_000L,
-                speedBytesPerSec = 0L,
-                status = DownloadStatus.COMPLETED,
-                createdAtMillis = now - 7_200_000L,
-                completedAtMillis = now - 7_150_000L
-            )
         )
     }
 }

@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -43,9 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.DownloadStatus
 import com.example.model.DownloadTask
 import com.example.services.MediaService
+import com.example.ui.components.MediaThumbnailImage
 import com.example.ui.theme.CharcoalSurface
 import com.example.ui.theme.DarkInk
 import com.example.ui.theme.ElectricRed
@@ -77,7 +75,9 @@ fun DownloadsQueueScreen(
     modifier: Modifier = Modifier
 ) {
     val hasActive = queueTasks.any {
-        it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+        it.status == DownloadStatus.DOWNLOADING ||
+            it.status == DownloadStatus.PROCESSING ||
+            it.status == DownloadStatus.QUEUED
     }
     val hasPausedOrFailed = queueTasks.any {
         it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.FAILED
@@ -110,9 +110,9 @@ fun DownloadsQueueScreen(
                     )
                     Text(
                         text = if (queueTasks.isEmpty()) {
-                            "Queue is idle"
+                            "Queue is idle · Saving to Downloads/ZEUS"
                         } else {
-                            "${queueTasks.size} in queue"
+                            "${queueTasks.size} in queue · yt-dlp + FFmpeg"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
@@ -191,7 +191,6 @@ private fun DownloadQueueCard(
         animationSpec = tween(durationMillis = 220),
         label = "download_progress"
     )
-    val remainingBytes = (task.totalBytes - task.downloadedBytes).coerceAtLeast(0L)
 
     Surface(
         color = CharcoalSurface,
@@ -213,10 +212,10 @@ private fun DownloadQueueCard(
                         .clip(RoundedCornerShape(10.dp))
                         .background(ElevatedSurface)
                 ) {
-                    Image(
-                        painter = painterResource(id = task.resolvedDrawable()),
+                    MediaThumbnailImage(
+                        thumbnailUrl = task.thumbnailUrl,
+                        fallbackResId = task.resolvedDrawable(),
                         contentDescription = task.title,
-                        contentScale = ContentScale.Crop,
                         modifier = Modifier.matchParentSize()
                     )
                 }
@@ -251,7 +250,12 @@ private fun DownloadQueueCard(
                         }
                         Text(
                             text = when (task.status) {
-                                DownloadStatus.DOWNLOADING -> MediaService.formatSpeed(task.speedBytesPerSec)
+                                DownloadStatus.DOWNLOADING -> if (task.speedBytesPerSec > 0L) {
+                                    MediaService.formatSpeed(task.speedBytesPerSec)
+                                } else {
+                                    task.statusText
+                                }
+                                DownloadStatus.PROCESSING -> task.statusText
                                 DownloadStatus.QUEUED -> "Queued..."
                                 DownloadStatus.PAUSED -> "Paused"
                                 DownloadStatus.FAILED -> "Failed"
@@ -259,19 +263,20 @@ private fun DownloadQueueCard(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = when (task.status) {
-                                DownloadStatus.DOWNLOADING -> SnapYellow
+                                DownloadStatus.DOWNLOADING, DownloadStatus.PROCESSING -> SnapYellow
                                 DownloadStatus.FAILED -> ElectricRed
                                 else -> TextSecondary
                             },
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // Action Buttons (Pause / Resume / Retry / Cancel)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     when (task.status) {
-                        DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
+                        DownloadStatus.DOWNLOADING, DownloadStatus.PROCESSING, DownloadStatus.QUEUED -> {
                             IconButton(
                                 onClick = onPause,
                                 modifier = Modifier
@@ -359,18 +364,41 @@ private fun DownloadQueueCard(
                 }
             }
 
+            if (task.status == DownloadStatus.FAILED && !task.errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = task.errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ElectricRed,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
-            LinearProgressIndicator(
-                progress = { animatedProgress },
-                color = if (task.status == DownloadStatus.FAILED) ElectricRed else SnapYellow,
-                trackColor = ElevatedSurface,
-                strokeCap = StrokeCap.Round,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-            )
+            if (task.status == DownloadStatus.PROCESSING) {
+                LinearProgressIndicator(
+                    color = SnapYellow,
+                    trackColor = ElevatedSurface,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    color = if (task.status == DownloadStatus.FAILED) ElectricRed else SnapYellow,
+                    trackColor = ElevatedSurface,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                )
+            }
 
             Spacer(modifier = Modifier.height(7.dp))
 
@@ -385,8 +413,10 @@ private fun DownloadQueueCard(
                     color = TextSecondary
                 )
                 Text(
-                    text = if (task.status == DownloadStatus.DOWNLOADING) {
-                        "${task.progressPercent}% · ${MediaService.formatEta(remainingBytes, task.speedBytesPerSec)}"
+                    text = if (task.status == DownloadStatus.DOWNLOADING && task.etaSeconds > 0L) {
+                        "${task.progressPercent}% · ${MediaService.formatEta(task.etaSeconds)}"
+                    } else if (task.status == DownloadStatus.PROCESSING) {
+                        task.statusText
                     } else {
                         "${task.progressPercent}%"
                     },
@@ -429,7 +459,7 @@ private fun QueueEmptyState(onGoDiscover: () -> Unit) {
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Tap the yellow download button on any card or paste a media link above to start downloading.",
+            text = "Paste any supported link above or tap a card to extract streams via yt-dlp & FFmpeg and save to Downloads/ZEUS.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
             textAlign = TextAlign.Center

@@ -1,6 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -39,9 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,7 +53,6 @@ import com.example.ui.theme.CharcoalSurface
 import com.example.ui.theme.DarkInk
 import com.example.ui.theme.ElectricRed
 import com.example.ui.theme.ElectricRedMuted
-import com.example.ui.theme.ElevatedSurface
 import com.example.ui.theme.MusicBlue
 import com.example.ui.theme.MusicBlueMuted
 import com.example.ui.theme.SheetSurface
@@ -65,13 +65,16 @@ import com.example.ui.theme.TextSecondary
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SnaptubeDownloadSheet(
-    mediaItem: MediaItem,
+    mediaItem: MediaItem?,
+    isLoadingMetadata: Boolean = false,
+    isRefreshingFormats: Boolean = false,
     onDismiss: () -> Unit,
     onSelectFormat: (MediaFormatOption) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val audioFormats = mediaItem.formats.filter { it.type == MediaFormatType.AUDIO }
-    val videoFormats = mediaItem.formats.filter { it.type == MediaFormatType.VIDEO }
+    val haptics = LocalHapticFeedback.current
+    val audioFormats = mediaItem?.formats?.filter { it.type == MediaFormatType.AUDIO }.orEmpty()
+    val videoFormats = mediaItem?.formats?.filter { it.type == MediaFormatType.VIDEO }.orEmpty()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -98,133 +101,193 @@ fun SnaptubeDownloadSheet(
                 .padding(bottom = 20.dp)
                 .testTag("download_format_sheet")
         ) {
-            // Media Preview Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(116.dp)
-                        .height(72.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(CharcoalSurface)
+            if (isLoadingMetadata || mediaItem == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Image(
-                        painter = painterResource(id = mediaItem.resolvedDrawable()),
-                        contentDescription = mediaItem.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize()
+                    Text(
+                        text = "Analyzing link via yt-dlp...",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SnapYellow
                     )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(5.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color.Black.copy(alpha = 0.78f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("close_sheet_button")
                     ) {
-                        Text(
-                            text = mediaItem.durationText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextPrimary
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close download options",
+                            tint = TextSecondary
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = mediaItem.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(modifier = Modifier.height(10.dp))
+                ShimmerMediaHeaderSkeleton()
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = SubtleBorder)
+                Spacer(modifier = Modifier.height(14.dp))
+                ShimmerFormatSkeletonList(count = 5)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(116.dp)
+                            .height(72.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CharcoalSurface)
+                    ) {
+                        MediaThumbnailImage(
+                            thumbnailUrl = mediaItem.thumbnailUrl,
+                            fallbackResId = mediaItem.resolvedDrawable(),
+                            contentDescription = mediaItem.title,
+                            modifier = Modifier.matchParentSize()
+                        )
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(SnapYellowMuted)
+                                .align(Alignment.BottomEnd)
+                                .padding(5.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color.Black.copy(alpha = 0.78f))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = mediaItem.sourcePlatform,
+                                text = mediaItem.durationText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SnapYellow,
-                                fontWeight = FontWeight.Bold
+                                color = TextPrimary
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = mediaItem.channelName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                            maxLines = 1,
+                            text = mediaItem.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(SnapYellowMuted)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = mediaItem.sourcePlatform,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SnapYellow,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = mediaItem.channelName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("close_sheet_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close download options",
+                            tint = TextSecondary
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("close_sheet_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close download options",
-                        tint = TextSecondary
-                    )
+                AnimatedVisibility(visible = isRefreshingFormats) {
+                    Column(modifier = Modifier.padding(top = 10.dp)) {
+                        LinearProgressIndicator(
+                            color = SnapYellow,
+                            trackColor = CharcoalSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Fetching live streams via yt-dlp...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SnapYellow
+                        )
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = SubtleBorder)
-            Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = SubtleBorder)
+                Spacer(modifier = Modifier.height(14.dp))
 
-            // MUSIC (Audio) Section
-            FormatSectionHeader(
-                icon = Icons.Rounded.MusicNote,
-                title = "MUSIC",
-                subtitle = "Audio extraction",
-                accentColor = MusicBlue,
-                badgeBackground = MusicBlueMuted
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+                FormatSectionHeader(
+                    icon = Icons.Rounded.MusicNote,
+                    title = "MUSIC",
+                    subtitle = "Audio extraction + cover art (FFmpeg)",
+                    accentColor = MusicBlue,
+                    badgeBackground = MusicBlueMuted
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                audioFormats.forEach { option ->
-                    FormatOptionRow(
-                        option = option,
-                        accentColor = MusicBlue,
-                        badgeBackground = MusicBlueMuted,
-                        onClick = { onSelectFormat(option) }
-                    )
+                if (isRefreshingFormats && audioFormats.isEmpty()) {
+                    ShimmerFormatSkeletonList(count = 2)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        audioFormats.forEach { option ->
+                            FormatOptionRow(
+                                option = option,
+                                accentColor = MusicBlue,
+                                badgeBackground = MusicBlueMuted,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSelectFormat(option)
+                                }
+                            )
+                        }
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-            // VIDEO Section
-            FormatSectionHeader(
-                icon = Icons.Rounded.Videocam,
-                title = "VIDEO",
-                subtitle = "MP4 stream",
-                accentColor = ElectricRed,
-                badgeBackground = ElectricRedMuted
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+                FormatSectionHeader(
+                    icon = Icons.Rounded.Videocam,
+                    title = "VIDEO",
+                    subtitle = "MP4 stream (Downloads/ZEUS)",
+                    accentColor = ElectricRed,
+                    badgeBackground = ElectricRedMuted
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                videoFormats.forEach { option ->
-                    FormatOptionRow(
-                        option = option,
-                        accentColor = ElectricRed,
-                        badgeBackground = ElectricRedMuted,
-                        onClick = { onSelectFormat(option) }
-                    )
+                if (isRefreshingFormats && videoFormats.isEmpty()) {
+                    ShimmerFormatSkeletonList(count = 3)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        videoFormats.forEach { option ->
+                            FormatOptionRow(
+                                option = option,
+                                accentColor = ElectricRed,
+                                badgeBackground = ElectricRedMuted,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSelectFormat(option)
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -297,7 +360,6 @@ private fun FormatOptionRow(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Quality Badge Pill
             Box(
                 modifier = Modifier
                     .width(52.dp)

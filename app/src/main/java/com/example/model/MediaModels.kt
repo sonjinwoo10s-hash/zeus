@@ -6,8 +6,15 @@ import com.squareup.moshi.JsonClass
 
 enum class MainTab {
     DISCOVER,
+    BROWSER,
     MY_FILES,
     DOWNLOADS
+}
+
+enum class MyFilesFilter(val label: String) {
+    ALL("All"),
+    VIDEO("Videos"),
+    AUDIO("Audio")
 }
 
 enum class MediaCategory(val label: String) {
@@ -34,7 +41,10 @@ data class MediaFormatOption(
     val extension: String,
     val qualityBadge: String,
     val estimatedSizeBytes: Long,
-    val estimatedSizeText: String
+    val estimatedSizeText: String,
+    val ytdlpFormatSelector: String = "best",
+    val isAudioExtraction: Boolean = false,
+    val audioBitrateKbps: Int? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -67,6 +77,7 @@ data class MediaItem(
 enum class DownloadStatus {
     QUEUED,
     DOWNLOADING,
+    PROCESSING,
     PAUSED,
     COMPLETED,
     FAILED
@@ -87,16 +98,31 @@ data class DownloadTask(
     val formatLabel: String,
     val formatType: MediaFormatType,
     val extension: String,
+    val ytdlpFormatSelector: String = "best",
+    val isAudioExtraction: Boolean = false,
+    val audioBitrateKbps: Int? = null,
     val totalBytes: Long,
     val downloadedBytes: Long,
+    val progressFloat: Float = 0f,
     val speedBytesPerSec: Long,
+    val etaSeconds: Long = -1L,
+    val statusText: String = "Queued...",
     val status: DownloadStatus,
     val createdAtMillis: Long,
     val completedAtMillis: Long? = null,
-    val errorMessage: String? = null
+    val localFilePath: String? = null,
+    val contentUri: String? = null,
+    val displayFolderPath: String = "Downloads/ZEUS",
+    val errorMessage: String? = null,
+    val retryCount: Int = 0
 ) {
     val progressFraction: Float
-        get() = if (totalBytes <= 0L) 0f else (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+        get() = when {
+            status == DownloadStatus.COMPLETED -> 1f
+            progressFloat > 0f -> progressFloat.coerceIn(0f, 1f)
+            totalBytes <= 0L -> 0f
+            else -> (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+        }
 
     val progressPercent: Int
         get() = (progressFraction * 100f).toInt().coerceIn(0, 100)
@@ -122,5 +148,5 @@ data class MediaAnalyzeResult(
     val mediaItem: MediaItem?,
     val filteredCatalog: List<MediaItem>,
     val isDirectUrlMatch: Boolean,
-    val message: String? = null
+    val errorMessage: String? = null
 )

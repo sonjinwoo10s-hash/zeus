@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -61,12 +62,21 @@ fun ZeusSplashScreen(
     val infiniteTransition = rememberInfiniteTransition(label = "zeus_splash_pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 0.96f,
-        targetValue = 1.05f,
+        targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse_scale"
+    )
+    val haloAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.65f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "halo_alpha"
     )
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
@@ -80,7 +90,7 @@ fun ZeusSplashScreen(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        SnapYellow.copy(alpha = 0.14f),
+                        SnapYellow.copy(alpha = 0.16f),
                         ObsidianBackground
                     )
                 )
@@ -93,32 +103,45 @@ fun ZeusSplashScreen(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(horizontal = 32.dp)
         ) {
-            // Animated ZEUS Emblem
+            // Animated ZEUS Emblem with Electric Gold Halo
             Box(
-                modifier = Modifier
-                    .scale(pulseScale)
-                    .size(104.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(SnapYellow, ElectricRed)
-                        )
-                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(88.dp)
+                        .scale(pulseScale * 1.12f)
+                        .alpha(haloAlpha)
+                        .size(124.dp)
                         .clip(CircleShape)
-                        .background(SnapYellow),
+                        .border(1.5.dp, SnapYellow, CircleShape)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .scale(pulseScale)
+                        .size(104.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(SnapYellow, ElectricRed)
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bolt,
-                        contentDescription = "ZEUS Emblem",
-                        tint = DarkInk,
-                        modifier = Modifier.size(54.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(CircleShape)
+                            .background(SnapYellow),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = "ZEUS Emblem",
+                            tint = DarkInk,
+                            modifier = Modifier.size(54.dp)
+                        )
+                    }
                 }
             }
 
@@ -126,13 +149,22 @@ fun ZeusSplashScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "ZEUS",
+                    text = "ZE",
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontSize = 36.sp,
                         letterSpacing = 4.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     color = TextPrimary
+                )
+                Text(
+                    text = "US",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 36.sp,
+                        letterSpacing = 4.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = SnapYellow
                 )
             }
 
@@ -183,5 +215,17 @@ fun ZeusSplashScreen(
                 modifier = Modifier.testTag("splash_status_text")
             )
         }
+
+        Text(
+            text = "created by mazen",
+            style = MaterialTheme.typography.labelMedium,
+            color = SnapGoldHighlight.copy(alpha = 0.85f),
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp)
+                .testTag("splash_attribution")
+        )
     }
 }

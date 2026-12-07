@@ -45,8 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -61,6 +63,7 @@ import com.example.ui.theme.ElevatedSurface
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.SnapGoldHighlight
 import com.example.ui.theme.SnapYellow
+import com.example.ui.theme.SnapYellowMuted
 import com.example.ui.theme.SubtleBorder
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -83,19 +86,16 @@ fun SnapTubeTopBar(
 ) {
     val clipboardManager = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
+    val haptics = LocalHapticFeedback.current
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(ObsidianBackground, ObsidianBackground.copy(alpha = 0.96f))
-                )
-            )
+            .background(ObsidianBackground)
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        // ZEUS Brand Row + Settings/Update + Download Manager Action
+        // Minimalist ZEUS Top Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -105,34 +105,27 @@ fun SnapTubeTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.testTag("brand_logo_row")
             ) {
-                // Authentic ZEUS Yellow/Red Lightning Emblem
                 Box(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(SnapYellow, ElectricRed)
+                                colors = listOf(SnapYellow, SnapGoldHighlight)
                             )
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(SnapYellow),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bolt,
-                            contentDescription = "ZEUS Logo",
-                            tint = DarkInk,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = "ZEUS Logo",
+                        tint = DarkInk,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
+
                 Spacer(modifier = Modifier.width(10.dp))
+
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -147,18 +140,19 @@ fun SnapTubeTopBar(
                             color = SnapYellow,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(7.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(CharcoalSurface)
-                                .border(1.dp, SubtleBorder, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SnapYellowMuted)
+                                .border(1.dp, SnapYellow.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 7.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = UpdateService.currentVersionTag(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SnapGoldHighlight
+                                color = SnapGoldHighlight,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -170,7 +164,7 @@ fun SnapTubeTopBar(
                 }
             }
 
-            // Right Controls: Settings/Updates + Download Manager Badge
+            // Two Circular Action Buttons: Settings & Downloads Queue
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -198,9 +192,9 @@ fun SnapTubeTopBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
-                                contentDescription = "ZEUS Settings and Updates",
+                                contentDescription = "ZEUS Settings",
                                 tint = if (hasUpdateAvailable) SnapYellow else TextPrimary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -240,7 +234,7 @@ fun SnapTubeTopBar(
                                 imageVector = Icons.Rounded.Download,
                                 contentDescription = "Open Downloads Queue",
                                 tint = if (activeDownloadCount > 0) SnapYellow else TextPrimary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -248,26 +242,26 @@ fun SnapTubeTopBar(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // Rounded Search / URL Analyzer Bar
+        // Sleek Rounded Search / Paste URL Input Bar
         Surface(
             color = CharcoalSurface,
             shape = RoundedCornerShape(28.dp),
-            tonalElevation = 2.dp,
+            tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 50.dp)
+                .heightIn(min = 52.dp)
                 .border(
                     width = 1.dp,
-                    color = if (searchQuery.isNotBlank()) SnapYellow.copy(alpha = 0.6f) else SubtleBorder,
+                    color = if (searchQuery.isNotBlank()) SnapYellow.copy(alpha = 0.65f) else SubtleBorder,
                     shape = RoundedCornerShape(28.dp)
                 )
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = 16.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -276,7 +270,7 @@ fun SnapTubeTopBar(
                     } else {
                         Icons.Rounded.Search
                     },
-                    contentDescription = "Search or link icon",
+                    contentDescription = "Search or paste link",
                     tint = if (searchQuery.isNotBlank()) SnapYellow else TextSecondary,
                     modifier = Modifier.size(20.dp)
                 )
@@ -315,7 +309,6 @@ fun SnapTubeTopBar(
                     )
                 }
 
-                // Clear button when query is present
                 AnimatedVisibility(visible = searchQuery.isNotEmpty()) {
                     IconButton(
                         onClick = onClearQuery,
@@ -335,9 +328,11 @@ fun SnapTubeTopBar(
                 if (searchQuery.isEmpty()) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .background(ElevatedSurface)
+                            .border(1.dp, SnapYellow.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
                             .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val pasted = clipboardManager.getText()?.text?.trim().orEmpty()
                                 if (pasted.isNotEmpty()) {
                                     focusManager.clearFocus()
@@ -346,7 +341,7 @@ fun SnapTubeTopBar(
                                     onEmptyClipboard()
                                 }
                             }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
                             .testTag("paste_url_button"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -356,11 +351,12 @@ fun SnapTubeTopBar(
                             tint = SnapYellow,
                             modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Paste",
                             style = MaterialTheme.typography.labelLarge,
-                            color = SnapGoldHighlight
+                            color = SnapGoldHighlight,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 } else {
@@ -369,10 +365,11 @@ fun SnapTubeTopBar(
                             .clip(CircleShape)
                             .background(SnapYellow)
                             .clickable(enabled = !isAnalyzing) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 focusManager.clearFocus()
                                 onSubmitQuery()
                             }
-                            .size(38.dp)
+                            .size(40.dp)
                             .testTag("analyze_submit_button"),
                         contentAlignment = Alignment.Center
                     ) {

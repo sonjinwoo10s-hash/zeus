@@ -7,7 +7,7 @@ val ObsidianBackground = Color(0xFF121212)
 val CharcoalSurface = Color(0xFF1E1E1E)
 val ElevatedSurface = Color(0xFF272727)
 val SheetSurface = Color(0xFF181818)
-val SubtleBorder = Color(0xFF2E2E2E)
+val SubtleBorder = Color(0xFF2A2A2A)
 
 // Signature Snaptube Vibrant Yellow / Gold Accents
 val SnapYellow = Color(0xFFFFC107)

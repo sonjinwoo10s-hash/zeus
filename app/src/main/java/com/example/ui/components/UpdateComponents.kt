@@ -13,13 +13,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -44,13 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.services.AppReleaseInfo
-import com.example.services.MediaService
 import com.example.services.UpdateService
 import com.example.ui.theme.CharcoalSurface
 import com.example.ui.theme.DarkInk
-import com.example.ui.theme.ElectricRed
-import com.example.ui.theme.ElevatedSurface
-import com.example.ui.theme.EmeraldMuted
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.SnapGoldHighlight
@@ -59,6 +59,97 @@ import com.example.ui.theme.SnapYellowMuted
 import com.example.ui.theme.SubtleBorder
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+
+@Composable
+fun ClipboardDetectedBanner(
+    detectedUrl: String,
+    onDownloadClick: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = CharcoalSurface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .border(1.dp, SnapYellow.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onDownloadClick)
+            .testTag("clipboard_detected_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(SnapYellow),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentPaste,
+                    contentDescription = "Clipboard link detected",
+                    tint = DarkInk,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Copied media link detected",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = SnapGoldHighlight
+                )
+                Text(
+                    text = detectedUrl,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(SnapYellow)
+                    .clickable(onClick = onDownloadClick)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("clipboard_extract_button")
+            ) {
+                Text(
+                    text = "Extract",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = DarkInk,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("dismiss_clipboard_banner_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss clipboard prompt",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun UpdateAvailableBanner(
@@ -206,7 +297,6 @@ fun UpdateAvailableDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Version Comparison Pill
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -331,8 +421,11 @@ fun UpdateAvailableDialog(
 @Composable
 fun ZeusSettingsDialog(
     isCheckingForUpdates: Boolean,
+    isUpdatingEngine: Boolean,
     lastUpdateStatus: String,
+    engineUpdateStatus: String?,
     onCheckUpdatesNow: () -> Unit,
+    onUpdateEngineNow: () -> Unit,
     onPreviewUpdatePrompt: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -345,7 +438,11 @@ fun ZeusSettingsDialog(
                 .border(1.dp, SubtleBorder, RoundedCornerShape(22.dp))
                 .testTag("zeus_settings_dialog")
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -369,7 +466,7 @@ fun ZeusSettingsDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "ZEUS App & Updates",
+                                text = "ZEUS Settings & Engine",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary
                             )
@@ -397,7 +494,6 @@ fun ZeusSettingsDialog(
                 HorizontalDivider(color = SubtleBorder)
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Release & Signing Info Card
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -416,33 +512,29 @@ fun ZeusSettingsDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Locked release signing key configured",
+                            text = "100% Ad-Free · Locked Release Key",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextPrimary,
                             fontWeight = FontWeight.Medium
                         )
                     }
                     Text(
-                        text = "Update status: $lastUpdateStatus",
+                        text = "App update status: $lastUpdateStatus",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                     Text(
-                        text = if (MediaService.API_BASE_URL.isBlank()) {
-                            "Media Engine: Local catalog & URL analyzer"
-                        } else {
-                            "Media Engine: ${MediaService.API_BASE_URL}"
-                        },
+                        text = engineUpdateStatus ?: "Engine: yt-dlp + FFmpeg · Foreground Service",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
+                        color = if (engineUpdateStatus != null) SnapGoldHighlight else TextSecondary
                     )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Button(
-                    onClick = onCheckUpdatesNow,
-                    enabled = !isCheckingForUpdates,
+                    onClick = onUpdateEngineNow,
+                    enabled = !isUpdatingEngine,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SnapYellow,
                         contentColor = DarkInk
@@ -450,24 +542,54 @@ fun ZeusSettingsDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("manual_check_updates_button")
+                        .testTag("update_ytdlp_engine_button")
                 ) {
-                    if (isCheckingForUpdates) {
+                    if (isUpdatingEngine) {
                         CircularProgressIndicator(
                             color = DarkInk,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = "Checking for Updates...", fontWeight = FontWeight.Bold)
+                        Text(text = "Updating yt-dlp Engine...", fontWeight = FontWeight.Bold)
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
+                            imageVector = Icons.Rounded.Build,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = "Check for Updates", fontWeight = FontWeight.Bold)
+                        Text(text = "Update Engine (yt-dlp)", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = onCheckUpdatesNow,
+                    enabled = !isCheckingForUpdates,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("manual_check_updates_button")
+                ) {
+                    if (isCheckingForUpdates) {
+                        CircularProgressIndicator(
+                            color = SnapYellow,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = "Checking GitHub Releases...", color = TextPrimary)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = SnapYellow,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = "Check for App Updates", color = TextPrimary)
                     }
                 }
 
@@ -491,6 +613,30 @@ fun ZeusSettingsDialog(
                         text = "Preview \"Update Available\" Modal",
                         color = TextPrimary,
                         style = MaterialTheme.typography.labelLarge
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = SubtleBorder)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "ZEUS Downloader",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "created by mazen",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SnapYellow,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.testTag("settings_created_by_mazen")
                     )
                 }
             }

@@ -1,12 +1,18 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,16 +32,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -50,20 +59,28 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.DownloadTask
 import com.example.model.MainTab
-import com.example.model.MediaCategory
+import com.example.model.MediaFormatType
+import com.example.services.DownloadForegroundService
 import com.example.ui.MainUiState
 import com.example.ui.MainViewModel
+import com.example.ui.components.ClipboardDetectedBanner
 import com.example.ui.components.MediaPreviewDialog
 import com.example.ui.components.SnapTubeTopBar
 import com.example.ui.components.SnaptubeDownloadSheet
@@ -71,6 +88,7 @@ import com.example.ui.components.UpdateAvailableBanner
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.components.ZeusSettingsDialog
 import com.example.ui.components.ZeusSplashScreen
+import com.example.ui.screens.BrowserScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.DownloadsQueueScreen
 import com.example.ui.screens.MyFilesScreen
@@ -83,14 +101,41 @@ import com.example.ui.theme.SnapYellowMuted
 import com.example.ui.theme.SubtleBorder
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import java.io.File
 
 class MainActivity : ComponentActivity() {
+
+    private val mainViewModel: MainViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        dispatchIncomingIntent(intent)
         setContent {
             SnapTubeTheme {
-                ZeusApp()
+                ZeusApp(viewModel = mainViewModel)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dispatchIncomingIntent(intent)
+    }
+
+    private fun dispatchIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when {
+            intent.action == Intent.ACTION_SEND && intent.type == "text/plain" -> {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                mainViewModel.handleIncomingSharedText(sharedText)
+            }
+            intent.getBooleanExtra(DownloadForegroundService.EXTRA_OPEN_DOWNLOADS_TAB, false) -> {
+                mainViewModel.selectTab(MainTab.DOWNLOADS)
+            }
+            intent.getBooleanExtra(DownloadForegroundService.EXTRA_OPEN_MY_FILES_TAB, false) -> {
+                mainViewModel.selectTab(MainTab.MY_FILES)
             }
         }
     }
@@ -111,6 +156,13 @@ private val zeusNavTabs = listOf(
         activeIcon = Icons.Rounded.Explore,
         inactiveIcon = Icons.Outlined.Explore,
         testTag = "nav_tab_discover"
+    ),
+    NavTabSpec(
+        tab = MainTab.BROWSER,
+        label = "Browser",
+        activeIcon = Icons.Rounded.Language,
+        inactiveIcon = Icons.Outlined.Language,
+        testTag = "nav_tab_browser"
     ),
     NavTabSpec(
         tab = MainTab.MY_FILES,
@@ -134,15 +186,27 @@ fun ZeusApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val windowInfo = LocalWindowInfo.current
 
-    // Back navigation support for modal sheets, dialogs, and secondary tabs
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Service runs regardless; permission enables lock-screen/tray progress notification */ }
+
+    LaunchedEffect(windowInfo.isWindowFocused, uiState.isSplashVisible) {
+        if (windowInfo.isWindowFocused && !uiState.isSplashVisible) {
+            val copiedText = runCatching { clipboardManager.getText()?.text }.getOrNull()
+            viewModel.onClipboardTextObserved(copiedText)
+        }
+    }
+
     BackHandler(enabled = uiState.showUpdateModal) {
         viewModel.dismissUpdateModal()
     }
     BackHandler(enabled = uiState.showSettingsDialog) {
         viewModel.closeSettingsDialog()
     }
-    BackHandler(enabled = uiState.selectedMediaForSheet != null) {
+    BackHandler(enabled = uiState.selectedMediaForSheet != null || uiState.isLoadingSheetMetadata) {
         viewModel.dismissDownloadSheet()
     }
     BackHandler(enabled = uiState.previewingFile != null) {
@@ -152,6 +216,7 @@ fun ZeusApp(
         enabled = !uiState.showUpdateModal &&
             !uiState.showSettingsDialog &&
             uiState.selectedMediaForSheet == null &&
+            !uiState.isLoadingSheetMetadata &&
             uiState.previewingFile == null &&
             uiState.currentTab != MainTab.DISCOVER
     ) {
@@ -170,21 +235,23 @@ fun ZeusApp(
                 containerColor = ObsidianBackground,
                 contentWindowInsets = WindowInsets.navigationBars,
                 topBar = {
-                    SnapTubeTopBar(
-                        searchQuery = uiState.searchQuery,
-                        isAnalyzing = uiState.isAnalyzingUrl,
-                        activeDownloadCount = uiState.activeQueueCount,
-                        hasUpdateAvailable = uiState.availableUpdate != null,
-                        onQueryChange = viewModel::onSearchQueryChanged,
-                        onSubmitQuery = { viewModel.submitSearchOrAnalyzeUrl() },
-                        onClearQuery = viewModel::clearSearchQuery,
-                        onPasteAndAnalyze = { pasted -> viewModel.submitSearchOrAnalyzeUrl(pasted) },
-                        onEmptyClipboard = {
-                            viewModel.showToast("Clipboard is empty — tap a Quick Link below")
-                        },
-                        onDownloadsClick = { viewModel.selectTab(MainTab.DOWNLOADS) },
-                        onSettingsClick = viewModel::openSettingsDialog
-                    )
+                    if (uiState.currentTab != MainTab.BROWSER) {
+                        SnapTubeTopBar(
+                            searchQuery = uiState.searchQuery,
+                            isAnalyzing = uiState.isAnalyzingUrl,
+                            activeDownloadCount = uiState.activeQueueCount,
+                            hasUpdateAvailable = uiState.availableUpdate != null,
+                            onQueryChange = viewModel::onSearchQueryChanged,
+                            onSubmitQuery = { viewModel.submitSearchOrAnalyzeUrl() },
+                            onClearQuery = viewModel::clearSearchQuery,
+                            onPasteAndAnalyze = { pasted -> viewModel.submitSearchOrAnalyzeUrl(pasted) },
+                            onEmptyClipboard = {
+                                viewModel.showToast("Clipboard is empty — paste or type any media link")
+                            },
+                            onDownloadsClick = { viewModel.selectTab(MainTab.DOWNLOADS) },
+                            onSettingsClick = viewModel::openSettingsDialog
+                        )
+                    }
                 },
                 bottomBar = {
                     if (!useNavigationRail) {
@@ -214,7 +281,27 @@ fun ZeusApp(
 
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             AnimatedVisibility(
-                                visible = uiState.showUpdateBanner && uiState.availableUpdate != null
+                                visible = uiState.clipboardDetectedUrl != null && !uiState.isSplashVisible
+                            ) {
+                                uiState.clipboardDetectedUrl?.let { detectedUrl ->
+                                    ClipboardDetectedBanner(
+                                        detectedUrl = detectedUrl,
+                                        onDownloadClick = viewModel::extractClipboardUrl,
+                                        onDismiss = viewModel::dismissClipboardBanner,
+                                        modifier = if (uiState.currentTab == MainTab.BROWSER) {
+                                            Modifier.statusBarsPadding()
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = uiState.clipboardDetectedUrl == null &&
+                                    uiState.showUpdateBanner &&
+                                    uiState.availableUpdate != null &&
+                                    uiState.currentTab != MainTab.BROWSER
                             ) {
                                 uiState.availableUpdate?.let { release ->
                                     UpdateAvailableBanner(
@@ -230,24 +317,13 @@ fun ZeusApp(
                                     uiState = uiState,
                                     viewModel = viewModel,
                                     onShareFile = { file ->
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_SUBJECT, file.title)
-                                            putExtra(
-                                                Intent.EXTRA_TEXT,
-                                                "${file.title} (${file.formatLabel})\n${file.sourceUrl}"
-                                            )
-                                        }
-                                        context.startActivity(
-                                            Intent.createChooser(shareIntent, "Share media via")
-                                        )
+                                        shareDownloadedFile(context, file)
                                     }
                                 )
                             }
                         }
                     }
 
-                    // Floating Toast Notification Banner
                     AnimatedVisibility(
                         visible = uiState.toastMessage != null,
                         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -289,7 +365,6 @@ fun ZeusApp(
             }
         }
 
-        // Startup Splash / Loading Screen Overlay
         AnimatedVisibility(
             visible = uiState.isSplashVisible,
             enter = fadeIn(),
@@ -302,18 +377,27 @@ fun ZeusApp(
         }
     }
 
-    // Signature Download Modal Bottom Sheet
-    uiState.selectedMediaForSheet?.let { media ->
+    if (uiState.isLoadingSheetMetadata || uiState.selectedMediaForSheet != null) {
         SnaptubeDownloadSheet(
-            mediaItem = media,
+            mediaItem = uiState.selectedMediaForSheet,
+            isLoadingMetadata = uiState.isLoadingSheetMetadata,
+            isRefreshingFormats = uiState.isRefreshingSheetFormats,
             onDismiss = viewModel::dismissDownloadSheet,
             onSelectFormat = { format ->
+                val media = uiState.selectedMediaForSheet ?: return@SnaptubeDownloadSheet
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
                 viewModel.startDownload(media, format)
             }
         )
     }
 
-    // In-App Media Preview Player Dialog
     uiState.previewingFile?.let { file ->
         MediaPreviewDialog(
             task = file,
@@ -321,18 +405,19 @@ fun ZeusApp(
         )
     }
 
-    // ZEUS Settings & Manual Update Checker Dialog
     if (uiState.showSettingsDialog) {
         ZeusSettingsDialog(
             isCheckingForUpdates = uiState.isCheckingForUpdates,
+            isUpdatingEngine = uiState.isUpdatingEngine,
             lastUpdateStatus = uiState.lastUpdateStatus,
+            engineUpdateStatus = uiState.engineUpdateStatus,
             onCheckUpdatesNow = viewModel::checkForUpdatesManually,
+            onUpdateEngineNow = viewModel::updateYtDlpEngine,
             onPreviewUpdatePrompt = viewModel::previewUpdateAvailable,
             onDismiss = viewModel::closeSettingsDialog
         )
     }
 
-    // ZEUS Update Available Modal
     if (uiState.showUpdateModal) {
         uiState.availableUpdate?.let { release ->
             UpdateAvailableDialog(
@@ -357,28 +442,53 @@ fun ZeusApp(
     }
 }
 
+private fun shareDownloadedFile(context: android.content.Context, file: DownloadTask) {
+    val shareUri: Uri? = when {
+        !file.contentUri.isNullOrBlank() -> Uri.parse(file.contentUri)
+        !file.localFilePath.isNullOrBlank() -> runCatching {
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                File(file.localFilePath)
+            )
+        }.getOrNull()
+        else -> null
+    }
+
+    val intent = if (shareUri != null) {
+        Intent(Intent.ACTION_SEND).apply {
+            type = if (file.formatType == MediaFormatType.AUDIO) "audio/*" else "video/*"
+            putExtra(Intent.EXTRA_STREAM, shareUri)
+            putExtra(Intent.EXTRA_SUBJECT, file.title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    } else {
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, file.title)
+            putExtra(Intent.EXTRA_TEXT, "${file.title} (${file.formatLabel})\n${file.sourceUrl}")
+        }
+    }
+    context.startActivity(Intent.createChooser(intent, "Share ${file.title}"))
+}
+
 @Composable
 private fun MainTabContent(
     uiState: MainUiState,
     viewModel: MainViewModel,
-    onShareFile: (com.example.model.DownloadTask) -> Unit
+    onShareFile: (DownloadTask) -> Unit
 ) {
     when (uiState.currentTab) {
         MainTab.DISCOVER -> {
             DiscoverScreen(
-                items = uiState.visibleItems,
-                selectedCategory = uiState.selectedCategory,
-                bookmarkedIds = uiState.bookmarkedIds,
-                samplePresets = uiState.samplePresets,
-                emptyHint = uiState.emptySearchHint,
-                onCategorySelected = viewModel::selectCategory,
-                onPresetClicked = viewModel::onPresetClicked,
-                onOpenDownloadSheet = viewModel::openDownloadSheet,
-                onToggleBookmark = viewModel::toggleBookmark,
-                onResetFilters = {
-                    viewModel.clearSearchQuery()
-                    viewModel.selectCategory(MediaCategory.ALL)
-                }
+                extractionErrorMessage = uiState.extractionErrorMessage,
+                onDismissExtractionError = viewModel::dismissExtractionError
+            )
+        }
+        MainTab.BROWSER -> {
+            BrowserScreen(
+                onExtractUrl = { url -> viewModel.submitSearchOrAnalyzeUrl(url) },
+                modifier = Modifier.statusBarsPadding()
             )
         }
         MainTab.MY_FILES -> {
@@ -387,8 +497,10 @@ private fun MainTabContent(
                 selectedFilter = uiState.myFilesFilter,
                 onSelectFilter = viewModel::selectMyFilesFilter,
                 onPlayFile = viewModel::openFilePreview,
+                onRenameFile = viewModel::renameCompletedFile,
                 onShareFile = onShareFile,
                 onDeleteFile = viewModel::deleteCompletedFile,
+                onRescanStorage = viewModel::rescanDownloadsStorage,
                 onGoDiscover = { viewModel.selectTab(MainTab.DISCOVER) }
             )
         }
@@ -432,7 +544,7 @@ private fun ZeusBottomBar(
                 val badgeCount = when (spec.tab) {
                     MainTab.DOWNLOADS -> downloadsBadgeCount
                     MainTab.MY_FILES -> completedBadgeCount
-                    MainTab.DISCOVER -> 0
+                    else -> 0
                 }
                 NavigationBarItem(
                     selected = selected,
@@ -464,7 +576,7 @@ private fun ZeusBottomBar(
                     label = {
                         Text(
                             text = if (spec.tab == MainTab.MY_FILES && completedBadgeCount > 0) {
-                                "${spec.label} ($completedBadgeCount)"
+                                "Files ($completedBadgeCount)"
                             } else {
                                 spec.label
                             },
@@ -530,7 +642,7 @@ private fun ZeusNavRail(
                 label = {
                     Text(
                         text = if (spec.tab == MainTab.MY_FILES && completedBadgeCount > 0) {
-                            "${spec.label} ($completedBadgeCount)"
+                            "Files ($completedBadgeCount)"
                         } else {
                             spec.label
                         },

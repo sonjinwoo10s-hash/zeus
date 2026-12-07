@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,33 +22,46 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.DownloadTask
 import com.example.model.MediaFormatType
+import com.example.model.MyFilesFilter
 import com.example.services.MediaService
+import com.example.ui.components.MediaThumbnailImage
 import com.example.ui.theme.CharcoalSurface
 import com.example.ui.theme.DarkInk
 import com.example.ui.theme.ElectricRed
@@ -69,18 +81,25 @@ import java.util.Locale
 @Composable
 fun MyFilesScreen(
     completedFiles: List<DownloadTask>,
-    selectedFilter: MediaFormatType,
-    onSelectFilter: (MediaFormatType) -> Unit,
+    selectedFilter: MyFilesFilter,
+    onSelectFilter: (MyFilesFilter) -> Unit,
     onPlayFile: (DownloadTask) -> Unit,
+    onRenameFile: (DownloadTask, String) -> Unit,
     onShareFile: (DownloadTask) -> Unit,
     onDeleteFile: (String) -> Unit,
+    onRescanStorage: () -> Unit,
     onGoDiscover: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val videoFiles = completedFiles.filter { it.formatType == MediaFormatType.VIDEO }
     val audioFiles = completedFiles.filter { it.formatType == MediaFormatType.AUDIO }
-    val visibleFiles = if (selectedFilter == MediaFormatType.VIDEO) videoFiles else audioFiles
+    val visibleFiles = when (selectedFilter) {
+        MyFilesFilter.ALL -> completedFiles
+        MyFilesFilter.VIDEO -> videoFiles
+        MyFilesFilter.AUDIO -> audioFiles
+    }
     val totalStorageBytes = completedFiles.sumOf { it.totalBytes }
+    var renameTarget by remember { mutableStateOf<DownloadTask?>(null) }
 
     Box(
         modifier = modifier
@@ -96,29 +115,44 @@ fun MyFilesScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Storage Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "My Files",
                         style = MaterialTheme.typography.headlineMedium,
                         color = TextPrimary
                     )
                     Text(
-                        text = "${completedFiles.size} offline files · ${MediaService.formatBytes(totalStorageBytes)}",
+                        text = "${completedFiles.size} files in Downloads/ZEUS · ${MediaService.formatBytes(totalStorageBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
+                    )
+                }
+
+                IconButton(
+                    onClick = onRescanStorage,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(CharcoalSurface)
+                        .border(1.dp, SubtleBorder, CircleShape)
+                        .testTag("rescan_downloads_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Scan Downloads/ZEUS",
+                        tint = SnapYellow,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Segmented Video & Audio Tabs
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -129,10 +163,19 @@ fun MyFilesScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 MyFilesSegmentTab(
-                    label = "Video (${videoFiles.size})",
+                    label = "All (${completedFiles.size})",
+                    icon = Icons.Rounded.FolderCopy,
+                    selected = selectedFilter == MyFilesFilter.ALL,
+                    onClick = { onSelectFilter(MyFilesFilter.ALL) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("my_files_all_tab")
+                )
+                MyFilesSegmentTab(
+                    label = "Videos (${videoFiles.size})",
                     icon = Icons.Rounded.Videocam,
-                    selected = selectedFilter == MediaFormatType.VIDEO,
-                    onClick = { onSelectFilter(MediaFormatType.VIDEO) },
+                    selected = selectedFilter == MyFilesFilter.VIDEO,
+                    onClick = { onSelectFilter(MyFilesFilter.VIDEO) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("my_files_video_tab")
@@ -140,8 +183,8 @@ fun MyFilesScreen(
                 MyFilesSegmentTab(
                     label = "Audio (${audioFiles.size})",
                     icon = Icons.Rounded.MusicNote,
-                    selected = selectedFilter == MediaFormatType.AUDIO,
-                    onClick = { onSelectFilter(MediaFormatType.AUDIO) },
+                    selected = selectedFilter == MyFilesFilter.AUDIO,
+                    onClick = { onSelectFilter(MyFilesFilter.AUDIO) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("my_files_audio_tab")
@@ -167,14 +210,97 @@ fun MyFilesScreen(
                         CompletedFileCard(
                             file = file,
                             onPlay = { onPlayFile(file) },
+                            onRename = { renameTarget = file },
                             onShare = { onShareFile(file) },
                             onDelete = { onDeleteFile(file.id) }
+                        )
+                    }
+                    item {
+                        Text(
+                            text = "ZEUS · created by mazen",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary.copy(alpha = 0.65f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
                         )
                     }
                 }
             }
         }
     }
+
+    renameTarget?.let { target ->
+        RenameFileDialog(
+            initialTitle = target.title,
+            onDismiss = { renameTarget = null },
+            onConfirm = { newTitle ->
+                onRenameFile(target, newTitle)
+                renameTarget = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun RenameFileDialog(
+    initialTitle: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var text by remember(initialTitle) { mutableStateOf(initialTitle) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CharcoalSurface,
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        title = {
+            Text(
+                text = "Rename Media File",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                label = { Text("File title") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = SnapYellow,
+                    unfocusedBorderColor = SubtleBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedLabelColor = SnapYellow,
+                    cursorColor = SnapYellow
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rename_file_input")
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(text) },
+                enabled = text.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SnapYellow,
+                    contentColor = DarkInk
+                ),
+                modifier = Modifier.testTag("rename_confirm_button")
+            ) {
+                Text(text = "Save", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel", color = TextSecondary)
+            }
+        }
+    )
 }
 
 @Composable
@@ -190,7 +316,8 @@ private fun MyFilesSegmentTab(
             .height(44.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) SnapYellow else Color.Transparent)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -198,14 +325,16 @@ private fun MyFilesSegmentTab(
             imageVector = icon,
             contentDescription = label,
             tint = if (selected) DarkInk else TextSecondary,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(16.dp)
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.labelLarge,
             color = if (selected) DarkInk else TextSecondary,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -214,9 +343,11 @@ private fun MyFilesSegmentTab(
 private fun CompletedFileCard(
     file: DownloadTask,
     onPlay: () -> Unit,
+    onRename: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val isAudio = file.formatType == MediaFormatType.AUDIO
     val dateLabel = SimpleDateFormat("MMM d, HH:mm", Locale.US)
         .format(Date(file.completedAtMillis ?: file.createdAtMillis))
@@ -228,112 +359,135 @@ private fun CompletedFileCard(
             .fillMaxWidth()
             .border(1.dp, SubtleBorder, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onPlay)
+            .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onPlay()
+            }
             .testTag("completed_file_${file.id}")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .width(102.dp)
-                    .height(68.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ElevatedSurface),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(id = file.resolvedDrawable()),
-                    contentDescription = file.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .background(Color.Black.copy(alpha = 0.35f))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(SnapYellow),
+                        .width(102.dp)
+                        .height(68.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ElevatedSurface),
                     contentAlignment = Alignment.Center
                 ) {
+                    MediaThumbnailImage(
+                        thumbnailUrl = file.thumbnailUrl,
+                        fallbackResId = file.resolvedDrawable(),
+                        contentDescription = file.title,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Color.Black.copy(alpha = 0.35f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(SnapYellow),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isAudio) Icons.Rounded.MusicNote else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play ${file.title}",
+                            tint = DarkInk,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.78f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = file.durationText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = file.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(5.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(if (isAudio) MusicBlueMuted else ElectricRedMuted)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = file.formatLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isAudio) MusicBlue else ElectricRed,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = MediaService.formatBytes(file.totalBytes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "${file.displayFolderPath} · $dateLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onRename,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("rename_file_${file.id}")
+                ) {
                     Icon(
-                        imageVector = if (isAudio) Icons.Rounded.MusicNote else Icons.Rounded.PlayArrow,
-                        contentDescription = "Play ${file.title}",
-                        tint = DarkInk,
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Rename ${file.title}",
+                        tint = TextSecondary,
                         modifier = Modifier.size(19.dp)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(4.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.78f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = file.durationText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextPrimary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = file.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(5.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(if (isAudio) MusicBlueMuted else ElectricRedMuted)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = file.formatLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isAudio) MusicBlue else ElectricRed,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Text(
-                        text = MediaService.formatBytes(file.totalBytes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
-                }
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "${file.channelName} · $dateLabel",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
                 IconButton(
                     onClick = onShare,
                     modifier = Modifier
@@ -348,7 +502,10 @@ private fun CompletedFileCard(
                     )
                 }
                 IconButton(
-                    onClick = onDelete,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDelete()
+                    },
                     modifier = Modifier
                         .size(44.dp)
                         .testTag("delete_file_${file.id}")
@@ -367,7 +524,7 @@ private fun CompletedFileCard(
 
 @Composable
 private fun MyFilesEmptyState(
-    filterType: MediaFormatType,
+    filterType: MyFilesFilter,
     onGoDiscover: () -> Unit
 ) {
     Column(
@@ -392,17 +549,18 @@ private fun MyFilesEmptyState(
         }
         Spacer(modifier = Modifier.height(14.dp))
         Text(
-            text = if (filterType == MediaFormatType.VIDEO) {
-                "No downloaded videos yet"
-            } else {
-                "No downloaded audio tracks yet"
+            text = when (filterType) {
+                MyFilesFilter.ALL -> "No media saved in Downloads/ZEUS yet"
+                MyFilesFilter.VIDEO -> "No downloaded videos in Downloads/ZEUS"
+                MyFilesFilter.AUDIO -> "No downloaded audio tracks in Downloads/ZEUS"
             },
             style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary
+            color = TextPrimary,
+            textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Pick any track or video from Discover or paste a link to save it offline.",
+            text = "Paste a supported link, use the Browser tab, or share from another app to download MP4 videos or MP3/M4A audio.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
             textAlign = TextAlign.Center
