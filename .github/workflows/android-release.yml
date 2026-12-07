@@ -116,8 +116,17 @@ jobs:
           if [ "$KEY_ALIAS" != "upload" ]; then
             echo "::warning::KEY_ALIAS secret is '$KEY_ALIAS', while app/build.gradle.kts expects alias 'upload'."
           fi
-          echo "$SIGNING_KEY_BASE64" | base64 --decode > "${{ github.workspace }}/release.keystore"
-          echo "keystore_path=${{ github.workspace }}/release.keystore" >> "$GITHUB_OUTPUT"
+          KS_PATH="${{ github.workspace }}/release.keystore"
+          echo "$SIGNING_KEY_BASE64" | base64 --decode > "$KS_PATH"
+          DETECTED_ALIAS=$(keytool -list -keystore "$KS_PATH" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F'[:, ]+' '/PrivateKeyEntry|KeyEntry/ {for(i=1;i<=NF;i++) if($i=="alias" || $i=="Alias") {print $(i+1); exit}}')
+          if [ -z "$DETECTED_ALIAS" ]; then
+            DETECTED_ALIAS=$(keytool -list -keystore "$KS_PATH" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -i "alias name:" | head -n 1 | sed -E 's/.*alias name:[[:space:]]*//I; s/,.*//')
+          fi
+          FINAL_ALIAS="${DETECTED_ALIAS:-$KEY_ALIAS}"
+          echo "Resolved keystore alias: $FINAL_ALIAS"
+          echo "KEY_ALIAS=$FINAL_ALIAS" >> "$GITHUB_ENV"
+          echo "key_alias=$FINAL_ALIAS" >> "$GITHUB_OUTPUT"
+          echo "keystore_path=$KS_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
